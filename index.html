@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <title>Dashboard Jacó Agro - Oficial</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    
+    <style>
+        body { margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; display: flex; height: 100vh; background: #121212; color: white; }
+        #sidebar { width: 320px; background: #1e1e1e; padding: 25px; box-shadow: 3px 0 15px rgba(0,0,0,0.5); z-index: 1001; overflow-y: auto; }
+        h2 { color: #2ecc71; margin-top: 0; font-size: 22px; border-bottom: 2px solid #2ecc71; padding-bottom: 10px; }
+        .filter-group { margin-bottom: 20px; }
+        label { display: block; margin-bottom: 8px; color: #aaa; font-size: 14px; font-weight: bold; }
+        select { width: 100%; padding: 12px; border-radius: 6px; background: #2d2d2d; color: white; border: 1px solid #444; font-size: 14px; cursor: pointer; }
+        select:focus { border-color: #2ecc71; outline: none; }
+        #map { flex: 1; height: 100%; background: #0b0b0b; }
+        .label-talhao {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            color: #ffffff !important;
+            font-weight: 900;
+            text-shadow: 2px 2px 3px #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;
+            font-size: 13px;
+        }
+        #contador { background: #2ecc7122; padding: 10px; border-radius: 5px; border-left: 4px solid #2ecc71; margin-bottom: 25px; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+<div id="sidebar">
+    <h2>Jacó Agro</h2>
+    <div id="contador">Carregando dados...</div>
+    
+    <div class="filter-group">
+        <label>FILTRAR FAZENDA</label>
+        <select id="filtro-fazenda"><option value="todos">Todas as Fazendas</option></select>
+    </div>
+
+    <div class="filter-group">
+        <label>FILTRAR CULTURA</label>
+        <select id="filtro-cultura"><option value="todos">Todas as Culturas</option></select>
+    </div>
+
+    <div class="filter-group">
+        <label>FILTRAR VARIEDADE</label>
+        <select id="filtro-variedade"><option value="todos">Todas as Variedades</option></select>
+    </div>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="dados.js"></script>
+
+<script>
+    // 1. Configurações Iniciais
+    var map = L.map('map').setView([-13.7, -57.8], 10);
+    var camadaGeojson;
+    var colunasReais = {};
+
+    // Base de Satélite (Google)
+    L.tileLayer('https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+        attribution: 'Google Satellite'
+    }).addTo(map);
+
+    const paletaCores = {
+        'ALGODAO': '#f1c40f', 'ALGODÃO': '#f1c40f',
+        'MILHO': '#e67e22', 'SOJA': '#27ae60',
+        'PASTAGEM': '#8e44ad', 'PADRÃO': '#3498db'
+    };
+
+    function mapearColunas(exemploProps) {
+        for (let key in exemploProps) {
+            let k = key.toUpperCase();
+            if (k.includes('FAZENDA')) colunasReais.FAZENDA = key;
+            if (k.includes('CULTURA')) colunasReais.CULTURA = key;
+            if (k.includes('VARIEDADE')) colunasReais.VARIEDADE = key;
+            if (k.includes('TALHAO') || k.includes('TALHÃO')) colunasReais.TALHAO = key;
+            if (k.includes('ÁREA') || k.includes('AREA')) colunasReais.AREA = key;
+        }
+    }
+
+    function renderizarCamada() {
+        if (camadaGeojson) map.removeLayer(camadaGeojson);
+
+        const selFazenda = document.getElementById('filtro-fazenda').value;
+        const selCultura = document.getElementById('filtro-cultura').value;
+        const selVariedade = document.getElementById('filtro-variedade').value;
+
+        camadaGeojson = L.geoJson(dadosFazenda, {
+            filter: function(feature) {
+                const p = feature.properties;
+                const matchFaz = (selFazenda === 'todos' || p[colunasReais.FAZENDA] === selFazenda);
+                const matchCult = (selCultura === 'todos' || p[colunasReais.CULTURA] === selCultura);
+                const matchVar = (selVariedade === 'todos' || p[colunasReais.VARIEDADE] === selVariedade);
+                return matchFaz && matchCult && matchVar;
+            },
+            style: function(feature) {
+                const valCultura = String(feature.properties[colunasReais.CULTURA] || '').toUpperCase();
+                return {
+                    fillColor: paletaCores[valCultura] || '#3498db',
+                    weight: 2, opacity: 1, color: 'white', fillOpacity: 0.6
+                };
+            },
+            onEachFeature: function(feature, layer) {
+                const p = feature.properties;
+                if (p[colunasReais.TALHAO]) {
+                    layer.bindTooltip(String(p[colunasReais.TALHAO]), {
+                        permanent: true, direction: 'center', className: 'label-talhao'
+                    });
+                }
+                layer.bindPopup(`
+                    <div style="color:#000; font-family:sans-serif">
+                        <b style="font-size:14px">${p[colunasReais.FAZENDA] || 'Fazenda'}</b><br><hr>
+                        <b>Talhão:</b> ${p[colunasReais.TALHAO]}<br>
+                        <b>Cultura:</b> ${p[colunasReais.CULTURA]}<br>
+                        <b>Variedade:</b> ${p[colunasReais.VARIEDADE]}<br>
+                        <b>Área:</b> ${p[colunasReais.AREA] || '-'} ha
+                    </div>
+                `);
+            }
+        }).addTo(map);
+    }
+
+    function criarFiltros() {
+        const listas = { fazenda: new Set(), cultura: new Set(), variedade: new Set() };
+        dadosFazenda.features.forEach(f => {
+            const p = f.properties;
+            if (p[colunasReais.FAZENDA]) listas.fazenda.add(p[colunasReais.FAZENDA]);
+            if (p[colunasReais.CULTURA]) listas.cultura.add(p[colunasReais.CULTURA]);
+            if (p[colunasReais.VARIEDADE]) listas.variedade.add(p[colunasReais.VARIEDADE]);
+        });
+
+        const popularSelect = (id, conjunto) => {
+            const select = document.getElementById(id);
+            Array.from(conjunto).sort().forEach(item => {
+                let opt = document.createElement('option');
+                opt.value = item; opt.text = item;
+                select.add(opt);
+            });
+            select.addEventListener('change', renderizarCamada);
+        };
+
+        popularSelect('filtro-fazenda', listas.fazenda);
+        popularSelect('filtro-cultura', listas.cultura);
+        popularSelect('filtro-variedade', listas.variedade);
+    }
+
+    // Inicialização segura
+    window.onload = function() {
+        if (typeof dadosFazenda !== 'undefined' && dadosFazenda.features) {
+            mapearColunas(dadosFazenda.features[0].properties);
+            criarFiltros();
+            renderizarCamada();
+            const bounds = camadaGeojson.getBounds();
+            if (bounds.isValid()) map.fitBounds(bounds);
+            document.getElementById('contador').innerHTML = `<b>${dadosFazenda.features.length}</b> Talhões Carregados.`;
+        } else {
+            document.getElementById('contador').innerHTML = "Erro ao carregar dados.js";
+        }
+    };
+</script>
+</body>
+</html>
